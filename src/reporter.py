@@ -38,6 +38,29 @@ def write_json(results: list[Result], path: str | Path) -> None:
     Path(path).write_text(json.dumps(payload, indent=2))
 
 
+def _score_histogram(candidates: list[ScoredCandidate]) -> list[str]:
+    """Render an ASCII bar chart of overall_fit score distribution in 10-pt buckets."""
+    # Buckets: 0-9, 10-19, ..., 80-89, 90-100 (100 folded into the top bucket).
+    buckets = [0] * 10
+    for c in candidates:
+        idx = min(c.overall_fit.score // 10, 9)
+        buckets[idx] += 1
+
+    # Scale bars to a max width so a large batch doesn't overflow the line.
+    max_width = 40
+    peak = max(buckets)
+    lines: list[str] = ["```"]
+    for i in range(9, -1, -1):
+        low = i * 10
+        label = f"{low:>3}-{low + 9 if i < 9 else 100:<3}"
+        count = buckets[i]
+        width = round(count / peak * max_width) if peak else 0
+        bar = "#" * width
+        lines.append(f"{label} | {bar} {count}")
+    lines.append("```")
+    return lines
+
+
 def _bias_drift_table(audit: BiasAuditReport) -> list[str]:
     """Render the bias audit as a markdown drift table for one candidate."""
     dims = ("skills_match", "experience_match", "role_relevance", "overall_fit")
@@ -98,6 +121,12 @@ def write_markdown(
     lines.append(f"Job description: `{jd_path}`")
     lines.append(f"Candidates scored: {len(candidates)}  ·  Failed: {len(errors)}")
     lines.append("")
+
+    if candidates:
+        lines.append("## Overall fit distribution")
+        lines.append("")
+        lines.extend(_score_histogram(candidates))
+        lines.append("")
 
     lines.append("## Ranked candidates")
     lines.append("")

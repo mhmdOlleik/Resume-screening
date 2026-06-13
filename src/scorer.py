@@ -1,47 +1,32 @@
-"""
-Second LLM call: score a CandidateProfile against a job description.
-
-Same tool-use + Pydantic pattern as extractor.py — see that file for the
-three-beat explanation. The one twist here is prompt caching: the JD is
-sent as a separate content block tagged with `cache_control: ephemeral`
-so that scoring N resumes against the same JD only pays the JD's input
-tokens once.
-"""
-
-from statistics import median
-
 from anthropic import Anthropic
-
-from src.models import (
-    CandidateProfile,
-    DimensionScore,
-    ScoreReport,
-    ScoredCandidate,
-)
+from src.models import CandidateProfile,ScoredCandidate,DimensionScore,ScoreReport
 from src.prompts import SCORING_SYSTEM_PROMPT
-
-DEFAULT_MODEL = "claude-sonnet-4-6"
-SCORING_TOOL_NAME = "record_score"
+DEFAULT_MODEL="claude-sonnet-4-6"
 
 
 def _score_report(
-    client: Anthropic,
-    profile: CandidateProfile,
-    jd: str,
-    model: str,
-) -> ScoreReport:
-    """One scoring LLM call. Returns the raw ScoreReport."""
+        client:Anthropic,
+        profile:CandidateProfile,
+        jd:str,
+        model=DEFAULT_MODEL,
+):
+    """One scoring LLM call. Returns the raw ScoreReport.
 
-    tool = {
-        "name": SCORING_TOOL_NAME,
-        "description": "Record the score for a candidate against the job description.",
-        "input_schema": ScoreReport.model_json_schema(),
-    }
+    Split out so the bias auditor can re-use it to score swapped variants.
+    """
+    tool={
+    "name":"record_score",
+    "description":"this is to score a resumee against a jd ",
+    "input_schema":ScoreReport.model_json_schema()
+
+
+}
 
     profile_text = profile.model_dump_json(indent=2)
 
-    # Two blocks: JD (cached so re-scoring against the same JD is cheap)
-    # then the per-candidate profile JSON.
+    # Two content blocks: the JD is cached (cache_control: ephemeral) so that
+    # scoring many resumes against the same JD only pays its input tokens once,
+    # followed by the per-candidate profile.
     content = [
         {
             "type": "text",
@@ -54,12 +39,12 @@ def _score_report(
         },
     ]
 
-    response = client.messages.create(
+    response=client.messages.create(
         model=model,
         max_tokens=2048,
-        system=SCORING_SYSTEM_PROMPT,
         tools=[tool],
-        tool_choice={"type": "tool", "name": SCORING_TOOL_NAME},
+        tool_choice={"type": "tool", "name":"record_score"},
+        system=SCORING_SYSTEM_PROMPT ,
         messages=[{"role": "user", "content": content}],
     )
 
@@ -68,15 +53,15 @@ def _score_report(
 
 
 def score_candidate(
-    client: Anthropic,
-    profile: CandidateProfile,
-    jd: str,
-    source_file: str,
-    model: str = DEFAULT_MODEL,
-) -> ScoredCandidate:
-    """Score a candidate profile against a JD. Single LLM call."""
+        client:Anthropic,
+        profile:CandidateProfile,
+        jd:str,
+        source_file,
+        model=DEFAULT_MODEL
 
+):
     report = _score_report(client, profile, jd, model)
+
     return ScoredCandidate(
         profile=profile,
         skills_match=report.skills_match,
@@ -85,44 +70,5 @@ def score_candidate(
         overall_fit=report.overall_fit,
         reasoning=report.reasoning,
         gaps=report.gaps,
-        source_file=source_file,
-    )
-
-
-def score_candidate_ensemble(
-    client: Anthropic,
-    profile: CandidateProfile,
-    jd: str,
-    source_file: str,
-    n: int = 3,
-    model: str = DEFAULT_MODEL,
-) -> ScoredCandidate:
-    """Run scoring N times and return per-dimension medians.
-
-    Reasoning text is taken from the first run only — merging prose across
-    runs produces worse output than just picking one.
-    """
-
-    if n < 1:
-        raise ValueError("n must be >= 1")
-
-    reports = [_score_report(client, profile, jd, model) for _ in range(n)]
-    first = reports[0]
-
-    def _median_dim(attr: str) -> DimensionScore:
-        scores = [int(median([getattr(r, attr).score for r in reports]))]
-        return DimensionScore(
-            score=scores[0],
-            reasoning=getattr(first, attr).reasoning,
-        )
-
-    return ScoredCandidate(
-        profile=profile,
-        skills_match=_median_dim("skills_match"),
-        experience_match=_median_dim("experience_match"),
-        role_relevance=_median_dim("role_relevance"),
-        overall_fit=_median_dim("overall_fit"),
-        reasoning=first.reasoning,
-        gaps=first.gaps,
         source_file=source_file,
     )

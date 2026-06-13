@@ -119,3 +119,36 @@ def test_markdown_omits_error_section_when_no_errors(tmp_path: Path) -> None:
     content = out.read_text()
 
     assert "## Could not process" not in content
+
+
+def test_markdown_includes_score_histogram(tmp_path: Path) -> None:
+    # overall_fit scores land in three distinct 10-pt buckets: 90s, 70s, 40s.
+    results = [
+        _make_scored("Alice", 92, "alice.pdf"),
+        _make_scored("Bob", 95, "bob.pdf"),
+        _make_scored("Carol", 73, "carol.pdf"),
+        _make_scored("Dave", 41, "dave.pdf"),
+    ]
+
+    out = tmp_path / "report.md"
+    write_markdown(results, out, Path("jd.txt"))
+    content = out.read_text()
+
+    assert "## Overall fit distribution" in content
+    # 90-100 bucket has 2 candidates, 70-79 has 1, 40-49 has 1, 0-9 has 0.
+    assert "90-100 |" in content
+    assert "######################################## 2" in content  # peak bucket
+    assert "70-79  |" in content
+    assert "  0-9   |  0" in content
+
+
+def test_markdown_omits_histogram_when_no_candidates(tmp_path: Path) -> None:
+    results = [
+        ProcessingError(source_file="broken.pdf", stage="parse", message="bad")
+    ]
+
+    out = tmp_path / "report.md"
+    write_markdown(results, out, Path("jd.txt"))
+    content = out.read_text()
+
+    assert "## Overall fit distribution" not in content
