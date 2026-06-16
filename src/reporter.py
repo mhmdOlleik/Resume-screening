@@ -15,7 +15,12 @@ import json
 from pathlib import Path
 
 from src.bias_auditor import VARIANT_DISPLAY_LABELS
-from src.models import BiasAuditReport, ProcessingError, ScoredCandidate
+from src.models import (
+    BiasAuditReport,
+    DeepDiveReport,
+    ProcessingError,
+    ScoredCandidate,
+)
 
 Result = ScoredCandidate | ProcessingError
 
@@ -105,11 +110,33 @@ def _bias_drift_table(audit: BiasAuditReport) -> list[str]:
     return lines
 
 
+def _deep_dive_section(dive: DeepDiveReport) -> list[str]:
+    """Render a hiring-manager deep dive for one candidate."""
+    lines: list[str] = ["**Hiring manager deep dive**", "", dive.summary, ""]
+    if dive.pros:
+        lines.append("_Pros_")
+        lines.append("")
+        lines.extend(f"- {p}" for p in dive.pros)
+        lines.append("")
+    if dive.cons:
+        lines.append("_Cons_")
+        lines.append("")
+        lines.extend(f"- {c}" for c in dive.cons)
+        lines.append("")
+    if dive.interview_questions:
+        lines.append("_Suggested interview questions_")
+        lines.append("")
+        lines.extend(f"- {q}" for q in dive.interview_questions)
+        lines.append("")
+    return lines
+
+
 def write_markdown(
     results: list[Result],
     path: str | Path,
     jd_path: str | Path,
     audits: dict[str, BiasAuditReport] | None = None,
+    deep_dives: dict[str, DeepDiveReport] | None = None,
 ) -> None:
     """Write a markdown report: ranked table + per-candidate breakdowns + errors."""
 
@@ -167,6 +194,9 @@ def write_markdown(
             for gap in c.gaps:
                 lines.append(f"- _{gap.category}_ — {gap.detail}")
             lines.append("")
+
+        if deep_dives and c.source_file in deep_dives:
+            lines.extend(_deep_dive_section(deep_dives[c.source_file]))
 
         if audits and c.source_file in audits:
             lines.extend(_bias_drift_table(audits[c.source_file]))

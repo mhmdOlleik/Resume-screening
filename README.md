@@ -181,6 +181,15 @@ python main.py \
     --bias-audit
 ```
 
+With a deep dive — writes a hiring-manager briefing for the top 3 candidates:
+
+```bash
+python main.py \
+    --jd sample_data/sample_jd.txt \
+    --resumes sample_data/resumes/ \
+    --deep-dive
+```
+
 With both self-critique and bias audit:
 
 ```bash
@@ -202,12 +211,16 @@ Flags:
   resume (4 name variants covering gender × ethnicity + 1 grad year variant
   probing age bias). Pass `swaps=LOCATION_SWAPS` to `run_bias_audit()` to
   also include location variants.
+- `--deep-dive` — after scoring, write a hiring-manager briefing (summary,
+  pros, cons, suggested interview questions) for the top 3 ranked candidates.
+  Adds up to 3 extra LLM calls total (not per resume).
 
 Outputs:
 
 - `output/results.json` — machine-readable ranked list plus any errors
 - `output/report.md` — human-readable markdown report; includes a per-candidate
-  drift table when `--bias-audit` is used
+  drift table when `--bias-audit` is used, and a hiring-manager deep dive for
+  the top candidates when `--deep-dive` is used
 - `output/bias_audit.json` — full audit data per candidate (only written when
   `--bias-audit` is used)
 

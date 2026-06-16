@@ -5,6 +5,7 @@ from pathlib import Path
 
 from src.models import (
     CandidateProfile,
+    DeepDiveReport,
     DimensionScore,
     Gap,
     ProcessingError,
@@ -152,3 +153,35 @@ def test_markdown_omits_histogram_when_no_candidates(tmp_path: Path) -> None:
     content = out.read_text()
 
     assert "## Overall fit distribution" not in content
+
+
+def test_markdown_includes_deep_dive_when_provided(tmp_path: Path) -> None:
+    results = [_make_scored("Alice", 90, "alice.pdf")]
+    deep_dives = {
+        "alice.pdf": DeepDiveReport(
+            summary="Alice is a strong backend engineer.",
+            pros=["Deep Python experience"],
+            cons=["No Kafka experience"],
+            interview_questions=["Describe a high-throughput API you built."],
+        )
+    }
+
+    out = tmp_path / "report.md"
+    write_markdown(results, out, Path("jd.txt"), deep_dives=deep_dives)
+    content = out.read_text()
+
+    assert "Hiring manager deep dive" in content
+    assert "Alice is a strong backend engineer." in content
+    assert "Deep Python experience" in content
+    assert "No Kafka experience" in content
+    assert "Describe a high-throughput API you built." in content
+
+
+def test_markdown_omits_deep_dive_when_not_provided(tmp_path: Path) -> None:
+    results = [_make_scored("Alice", 90, "alice.pdf")]
+
+    out = tmp_path / "report.md"
+    write_markdown(results, out, Path("jd.txt"))
+    content = out.read_text()
+
+    assert "Hiring manager deep dive" not in content

@@ -22,8 +22,9 @@ load_dotenv()
 
 from src.bias_auditor import run_bias_audit
 from src.critique import critique_and_maybe_revise
+from src.deep_dive import TOP_N_DEEP_DIVE, generate_deep_dive
 from src.extractor import DEFAULT_MODEL, extract_candidate
-from src.models import BiasAuditReport, ProcessingError, ScoredCandidate
+from src.models import BiasAuditReport, DeepDiveReport, ProcessingError, ScoredCandidate
 from src.pdf_parser import parse_pdf
 from src.reporter import write_json, write_markdown
 from src.scorer import score_candidate
@@ -97,6 +98,7 @@ def run(
     model: str,
     self_critique: bool,
     bias_audit: bool,
+    deep_dive: bool,
 ) -> int:
     import json
 
@@ -149,9 +151,32 @@ def run(
         if audit is not None:
             audits[pdf_name] = audit
 
+    # Optional deep dive — runs only after the whole batch is scored, on the
+    # top N candidates by overall fit. Keyed by source_file for the reporter.
+    deep_dives: dict[str, DeepDiveReport] = {}
+    if deep_dive:
+        scored_only = [r for r in results if isinstance(r, ScoredCandidate)]
+        scored_only.sort(key=lambda c: c.overall_fit.score, reverse=True)
+        top = scored_only[:TOP_N_DEEP_DIVE]
+        if top:
+            print(f"\nDeep dive on top {len(top)} candidate(s)...")
+        for c in top:
+            try:
+                deep_dives[c.source_file] = generate_deep_dive(client, c, jd, model=model)
+                print(f"  {c.source_file}: deep dive done ({c.profile.name})")
+            except Exception as e:
+                # A failed deep dive doesn't invalidate the scoring work.
+                print(f"  {c.source_file}: deep dive failed ({e}) — skipping")
+
     os.makedirs(output_dir, exist_ok=True)
     write_json(results, os.path.join(output_dir, "results.json"))
-    write_markdown(results, os.path.join(output_dir, "report.md"), jd_path, audits=audits or None)
+    write_markdown(
+        results,
+        os.path.join(output_dir, "report.md"),
+        jd_path,
+        audits=audits or None,
+        deep_dives=deep_dives or None,
+    )
 
     if audits:
         audit_path = os.path.join(output_dir, "bias_audit.json")
@@ -210,6 +235,15 @@ def main() -> int:
             "Adds one LLM call per swap variant per resume."
         ),
     )
+    parser.add_argument(
+        "--deep-dive",
+        action="store_true",
+        help=(
+            f"After scoring, write a hiring-manager briefing (summary, pros, "
+            f"cons, interview questions) for the top {TOP_N_DEEP_DIVE} "
+            f"candidates. Adds up to {TOP_N_DEEP_DIVE} LLM calls total."
+        ),
+    )
     args = parser.parse_args()
 
     if not os.getenv("ANTHROPIC_API_KEY"):
@@ -231,6 +265,7 @@ def main() -> int:
         args.model,
         args.self_critique,
         args.bias_audit,
+        args.deep_dive,
     )
 
 

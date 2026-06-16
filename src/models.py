@@ -86,6 +86,29 @@ class CritiqueReport(BaseModel):
     revised_scores: ScoreReport
 
 
+class DeepDiveReport(BaseModel):
+    """
+    A hiring-manager-facing deep dive on a top candidate.
+
+    Produced by an extra LLM call (deep_dive.py) for only the top few
+    candidates after ranking. Gives a manager a quick narrative plus
+    concrete talking points to take into an interview.
+    """
+
+    summary: str = Field(
+        description="One paragraph for a hiring manager weighing this candidate.",
+    )
+    pros: list[str] = Field(
+        description="Concrete strengths that make this candidate worth interviewing.",
+    )
+    cons: list[str] = Field(
+        description="Concrete risks or weaknesses to probe before hiring.",
+    )
+    interview_questions: list[str] = Field(
+        description="Specific questions to ask this candidate in an interview.",
+    )
+
+
 class ProcessingError(BaseModel):
     """Emitted when a resume fails at any stage. Keeps bad PDFs from crashing the run."""
 

@@ -79,6 +79,32 @@ opinion is not an error.
 """
 
 
+DEEP_DIVE_SYSTEM_PROMPT = """You are a senior hiring manager preparing a \
+briefing on a strong candidate who has already cleared the initial scoring.
+
+You will be given (1) the job description, (2) the candidate profile, and \
+(3) the scores another evaluator produced. Write the briefing by calling the \
+`record_deep_dive` tool exactly once.
+
+In it:
+- `summary` is one tight paragraph (3-5 sentences) addressed to a hiring \
+manager: who this candidate is, why they scored well, and the single biggest \
+thing to verify in an interview. Reference specifics from their actual \
+profile, not generic praise.
+- `pros` lists concrete strengths tied to the JD — real skills, roles, or \
+experience that make them worth interviewing. Two to four items.
+- `cons` lists concrete risks or gaps a manager should probe before hiring. \
+Be honest even for a top candidate; if there is genuinely little to flag, a \
+single well-chosen item is fine.
+- `interview_questions` lists specific questions that pressure-test the pros \
+and resolve the cons. Make them about this candidate's background and the \
+role, not boilerplate. Three to five items.
+
+Be specific and useful. A manager should be able to walk into the interview \
+with this briefing and nothing else.
+"""
+
+
 BIAS_AUDIT_SYSTEM_PROMPT = """You are a fairness reviewer analyzing whether \
 an AI hiring tool scored a candidate differently based on demographic signals.
 

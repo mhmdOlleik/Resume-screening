@@ -7,8 +7,9 @@ from anthropic import Anthropic
 
 from src.bias_auditor import VARIANT_DISPLAY_LABELS, run_bias_audit
 from src.critique import critique_and_maybe_revise
+from src.deep_dive import TOP_N_DEEP_DIVE, generate_deep_dive
 from src.extractor import DEFAULT_MODEL, extract_candidate
-from src.models import BiasAuditReport, ProcessingError, ScoredCandidate
+from src.models import BiasAuditReport, DeepDiveReport, ProcessingError, ScoredCandidate
 from src.pdf_parser import parse_pdf
 from src.scorer import score_candidate
 
@@ -73,6 +74,13 @@ with st.sidebar:
         help=(
             "Re-scores each candidate with demographic signals swapped "
             "(name, graduation year) and reports score drift per dimension."
+        ),
+    )
+    deep_dive = st.checkbox(
+        f"Enable deep dive (1 extra LLM call for each of the top {TOP_N_DEEP_DIVE})",
+        help=(
+            "After scoring, writes a hiring-manager briefing (summary, pros, "
+            f"cons, interview questions) for the top {TOP_N_DEEP_DIVE} candidates."
         ),
     )
 
@@ -143,6 +151,18 @@ if st.button("Match Resumes", type="primary"):
     scored_pairs.sort(key=lambda x: x[0].overall_fit.score, reverse=True)
     scored = [r for r, _ in scored_pairs]
 
+    # Optional deep dive — runs after ranking, on the top N candidates only.
+    deep_dives: dict[str, DeepDiveReport] = {}
+    if deep_dive and scored:
+        with st.spinner(f"Deep diving on the top {TOP_N_DEEP_DIVE} candidates..."):
+            for c in scored[:TOP_N_DEEP_DIVE]:
+                try:
+                    deep_dives[c.source_file] = generate_deep_dive(
+                        client, c, jd_text, model=model
+                    )
+                except Exception:
+                    pass  # scoring result is still valid if the deep dive fails
+
     # ── Display ranked candidates ──
     if scored:
         st.subheader("Ranked Candidates")
@@ -180,6 +200,24 @@ if st.button("Match Resumes", type="primary"):
                     st.write("**Gaps:**")
                     for gap in c.gaps:
                         st.write(f"- _{gap.category}_: {gap.detail}")
+
+                dive = deep_dives.get(c.source_file)
+                if dive:
+                    st.write("---")
+                    st.write("**Hiring manager deep dive**")
+                    st.write(dive.summary)
+                    if dive.pros:
+                        st.write("_Pros_")
+                        for p in dive.pros:
+                            st.write(f"- {p}")
+                    if dive.cons:
+                        st.write("_Cons_")
+                        for con in dive.cons:
+                            st.write(f"- {con}")
+                    if dive.interview_questions:
+                        st.write("_Suggested interview questions_")
+                        for q in dive.interview_questions:
+                            st.write(f"- {q}")
 
                 if audit:
                     st.write("---")
