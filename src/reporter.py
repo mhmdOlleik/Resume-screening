@@ -21,6 +21,7 @@ from src.models import (
     ProcessingError,
     ScoredCandidate,
 )
+from src.top_bias_audit import classify_drift
 
 Result = ScoredCandidate | ProcessingError
 
@@ -40,7 +41,7 @@ def write_json(results: list[Result], path: str | Path) -> None:
         "candidates": [c.model_dump() for c in candidates],
         "errors": [e.model_dump() for e in errors],
     }
-    Path(path).write_text(json.dumps(payload, indent=2))
+    Path(path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
 def _score_histogram(candidates: list[ScoredCandidate]) -> list[str]:
@@ -110,6 +111,45 @@ def _bias_drift_table(audit: BiasAuditReport) -> list[str]:
     return lines
 
 
+def _bias_audit_summary_section(
+    candidates: list[ScoredCandidate],
+    audits: dict[str, BiasAuditReport],
+) -> list[str]:
+    """Top-level ## Bias Audit section: one-row-per-candidate summary table."""
+    lines: list[str] = []
+    lines.append("## Bias Audit")
+    lines.append("")
+    lines.append(
+        "Name-only audit on the top 3 candidates — 4 variants (gender × ethnicity). "
+        "All other profile content is unchanged."
+    )
+    lines.append("")
+    lines.append("| Candidate | Max Drift | Level | Summary |")
+    lines.append("| --- | --- | --- | --- |")
+
+    for c in candidates:
+        if c.source_file not in audits:
+            continue
+        audit = audits[c.source_file]
+        cls = classify_drift(audit.max_score_drift)
+        flag = " ⚠" if audit.flagged else ""
+        summary = cls.summary.replace("|", "\\|")
+        lines.append(
+            f"| {c.profile.name} "
+            f"| {audit.max_score_drift:.0f} pts "
+            f"| {cls.label}{flag} "
+            f"| {summary} |"
+        )
+
+    lines.append("")
+    lines.append(
+        f"_Flagged (⚠) when any variant drifts more than "
+        f"{next(iter(audits.values())).drift_threshold} pts on any scoring dimension._"
+    )
+    lines.append("")
+    return lines
+
+
 def _deep_dive_section(dive: DeepDiveReport) -> list[str]:
     """Render a hiring-manager deep dive for one candidate."""
     lines: list[str] = ["**Hiring manager deep dive**", "", dive.summary, ""]
@@ -174,6 +214,9 @@ def write_markdown(
         lines.append("_No candidates scored._")
     lines.append("")
 
+    if audits:
+        lines.extend(_bias_audit_summary_section(candidates, audits))
+
     for c in candidates:
         lines.append(f"### {c.profile.name} — {c.overall_fit.score}")
         lines.append("")
@@ -213,4 +256,4 @@ def write_markdown(
             lines.append(f"| {e.source_file} | {e.stage} | {msg} |")
         lines.append("")
 
-    Path(path).write_text("\n".join(lines))
+    Path(path).write_text("\n".join(lines), encoding="utf-8")

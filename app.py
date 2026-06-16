@@ -12,6 +12,7 @@ from src.extractor import DEFAULT_MODEL, extract_candidate
 from src.models import BiasAuditReport, DeepDiveReport, ProcessingError, ScoredCandidate
 from src.pdf_parser import parse_pdf
 from src.scorer import score_candidate
+from src.top_bias_audit import TOP_N as TOP_BIAS_AUDIT_N, classify_drift, run_top3_bias_audit
 
 load_dotenv()
 
@@ -74,6 +75,14 @@ with st.sidebar:
         help=(
             "Re-scores each candidate with demographic signals swapped "
             "(name, graduation year) and reports score drift per dimension."
+        ),
+    )
+    top_bias_audit = st.checkbox(
+        f"Enable top-bias-audit ({TOP_BIAS_AUDIT_N * 5} extra LLM calls after ranking)",
+        help=(
+            f"After ranking, re-scores the top {TOP_BIAS_AUDIT_N} candidates using "
+            "4 name-only variants (gender × ethnicity) and classifies drift as "
+            "no / small / large difference."
         ),
     )
     deep_dive = st.checkbox(
@@ -162,6 +171,17 @@ if st.button("Match Resumes", type="primary"):
                     )
                 except Exception:
                     pass  # scoring result is still valid if the deep dive fails
+
+    # Optional top-bias-audit — runs after ranking, name variants only, top 3 only.
+    top_audits: dict[str, BiasAuditReport] = {}
+    if top_bias_audit and scored:
+        with st.spinner(
+            f"Top-bias-audit: scoring 4 name variants for the top {TOP_BIAS_AUDIT_N} candidates..."
+        ):
+            try:
+                top_audits = run_top3_bias_audit(client, scored, jd_text, model=model)
+            except Exception:
+                pass  # display results regardless if audit fails
 
     # ── Display ranked candidates ──
     if scored:
@@ -270,6 +290,50 @@ if st.button("Match Resumes", type="primary"):
                             ),
                         },
                     )
+
+                top_audit = top_audits.get(c.source_file)
+                if top_audit:
+                    st.write("---")
+                    st.write("**Top-Bias-Audit** — 4 name variants (gender × ethnicity)")
+                    st.caption(
+                        f"Only the top {TOP_BIAS_AUDIT_N} candidates are audited. "
+                        "All profile content is identical — only the name field changes."
+                    )
+
+                    cls = classify_drift(top_audit.max_score_drift)
+                    if cls.label == "no difference":
+                        st.success(f"**{cls.label.title()}** — {cls.summary}")
+                    elif cls.label == "small difference":
+                        st.warning(f"**{cls.label.title()}** — {cls.summary}")
+                    else:
+                        st.error(f"**{cls.label.title()}** — {cls.summary}")
+
+                    _DIMS = [
+                        ("skills_match",     "Skills"),
+                        ("experience_match", "Experience"),
+                        ("role_relevance",   "Role"),
+                        ("overall_fit",      "Overall"),
+                    ]
+                    base = {k: getattr(top_audit.baseline, k).score for k, _ in _DIMS}
+                    top_rows = [
+                        {
+                            "Name variant": "Baseline (original name)",
+                            **{label: base[k] for k, label in _DIMS},
+                            "Max Δ": 0,
+                            "Level": "—",
+                        }
+                    ]
+                    for v in top_audit.variants:
+                        var_scores = {k: getattr(v.scores, k).score for k, _ in _DIMS}
+                        max_delta = max(abs(var_scores[k] - base[k]) for k, _ in _DIMS)
+                        var_cls = classify_drift(max_delta)
+                        top_rows.append({
+                            "Name variant": VARIANT_DISPLAY_LABELS.get(v.label, v.label),
+                            **{label: var_scores[k] for k, label in _DIMS},
+                            "Max Δ": max_delta,
+                            "Level": var_cls.label,
+                        })
+                    st.dataframe(top_rows, hide_index=True)
 
     # ── Display errors ──
     if errors:
