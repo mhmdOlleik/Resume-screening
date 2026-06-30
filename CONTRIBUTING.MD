@@ -6,7 +6,7 @@ This codebase is the seed. Here's how we grow it together. Pick a challenge that
 
 - One challenge per PR — keep scope tight.
 - Update `CLAUDE.md` if you introduce new conventions.
-- Include the prompt(s) you used in the PR description, or save them under `prompts/`. The prompt is the teaching artifact.
+- Include the prompt(s) you used in the PR description, or save them under `prompts/`. The prompt is the teaching artifact.bra
 - Update the `README.md` if your change affects how the project runs.
 - Verify your work the way the project already does — pytest for deterministic code, evals for LLM behavior, or a scripted walkthrough. Match the existing pattern, don't invent a new one.
 
